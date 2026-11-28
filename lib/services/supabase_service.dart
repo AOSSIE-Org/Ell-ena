@@ -123,28 +123,52 @@ class SupabaseService {
         };
       }
 
-      // Get teams where the user is a member
-      final response = await _client
-          .from('users')
-          .select('team_id, teams(*)')
-          .eq('email', email);
+      final user = _client.auth.currentUser;
+      final List<Map<String, dynamic>> teams = [];
 
-      if (response.isEmpty) {
-        return {
-          'success': true,
-          'teams': [],
-        };
+      // Primary: Query team_members junction table
+      try {
+        var query = _client
+            .from('team_members')
+            .select('team_id, role, teams(id, name, team_code)');
+
+        if (user != null) {
+          query = query.eq('user_id', user.id);
+        }
+
+        final memberResponse = await query;
+        if (memberResponse.isNotEmpty) {
+          for (var record in memberResponse) {
+            if (record['teams'] != null) {
+              teams.add({
+                'id': record['team_id'],
+                'name': record['teams']['name'],
+                'team_code': record['teams']['team_code'],
+                'role': record['role'],
+              });
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('team_members query fallback: $e');
       }
 
-      // Transform the response into a list of team objects
-      final List<Map<String, dynamic>> teams = [];
-      for (var record in response) {
-        if (record['teams'] != null) {
-          teams.add({
-            'id': record['team_id'],
-            'name': record['teams']['name'],
-            'team_code': record['teams']['team_code'],
-          });
+      // Fallback: If team_members is empty (legacy schema or migration pending), check users table
+      if (teams.isEmpty) {
+        final response = await _client
+            .from('users')
+            .select('team_id, role, teams(*)')
+            .eq('email', email);
+
+        for (var record in response) {
+          if (record['teams'] != null) {
+            teams.add({
+              'id': record['team_id'],
+              'name': record['teams']['name'],
+              'team_code': record['teams']['team_code'],
+              'role': record['role'],
+            });
+          }
         }
       }
 
@@ -180,15 +204,42 @@ class SupabaseService {
         };
       }
 
-      // Check if the user is a member of this team
-      final checkResponse = await _client
-          .from('users')
-          .select('id, team_id')
-          .eq('id', user.id)
-          .eq('team_id', teamId)
-          .limit(1);
+      // Verify membership: Check team_members table first
+      String role = 'member';
+      bool isMember = false;
 
-      if (checkResponse.isEmpty) {
+      try {
+        final memberCheck = await _client
+            .from('team_members')
+            .select('role')
+            .eq('user_id', user.id)
+            .eq('team_id', teamId)
+            .maybeSingle();
+
+        if (memberCheck != null) {
+          isMember = true;
+          role = memberCheck['role'] ?? 'member';
+        }
+      } catch (e) {
+        debugPrint('team_members check fallback: $e');
+      }
+
+      // Fallback: check users table directly if team_members not populated
+      if (!isMember) {
+        final userCheck = await _client
+            .from('users')
+            .select('id, team_id, role')
+            .eq('id', user.id)
+            .eq('team_id', teamId)
+            .maybeSingle();
+
+        if (userCheck != null) {
+          isMember = true;
+          role = userCheck['role'] ?? 'member';
+        }
+      }
+
+      if (!isMember) {
         return {
           'success': false,
           'error': 'User is not a member of this team',
@@ -197,19 +248,38 @@ class SupabaseService {
 
       // Get the team details
       final teamResponse =
-          await _client.from('teams').select('*').eq('id', teamId).limit(1);
+          await _client.from('teams').select('*').eq('id', teamId).maybeSingle();
 
-      if (teamResponse.isEmpty) {
+      if (teamResponse == null) {
         return {
           'success': false,
           'error': 'Team not found',
         };
       }
 
+      // Persist active team_id and role to users table in the database
+      await _client.from('users').update({
+        'team_id': teamId,
+        'role': role,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).eq('id', user.id);
+
+      // Ensure membership record exists in team_members
+      try {
+        await _client.from('team_members').upsert({
+          'team_id': teamId,
+          'user_id': user.id,
+          'role': role,
+        });
+      } catch (e) {
+        debugPrint('Note on team_members sync: $e');
+      }
+
       // Update the cached profile
       if (_userProfileCache != null) {
         _userProfileCache!['team_id'] = teamId;
-        _userProfileCache!['teams'] = teamResponse[0];
+        _userProfileCache!['role'] = role;
+        _userProfileCache!['teams'] = teamResponse;
         await _saveUserProfileToCache(_userProfileCache!);
       }
 
@@ -220,9 +290,18 @@ class SupabaseService {
       // Load team members for the new team
       await loadTeamMembers(teamId);
 
+      // Refresh tasks, tickets, and meetings streams for the newly active team
+      try {
+        await getTasks();
+        await getTickets();
+        await getMeetings();
+      } catch (e) {
+        debugPrint('Error refreshing team data streams: $e');
+      }
+
       return {
         'success': true,
-        'team': teamResponse[0],
+        'team': teamResponse,
       };
     } catch (e) {
       debugPrint('Error switching team: $e');
@@ -389,13 +468,24 @@ class SupabaseService {
       }
 
       // Step 4: Update user profile
-      await _client.from('users').insert({
+      await _client.from('users').upsert({
         'id': userId,
         'full_name': adminName,
         'email': adminEmail,
         'team_id': teamResponse['id'],
         'role': 'admin',
       });
+
+      // Step 5: Add membership in team_members
+      try {
+        await _client.from('team_members').upsert({
+          'team_id': teamResponse['id'],
+          'user_id': userId,
+          'role': 'admin',
+        });
+      } catch (e) {
+        debugPrint('Note on team_members sync: $e');
+      }
 
       return {
         'success': true,
@@ -466,13 +556,23 @@ class SupabaseService {
 
       final userId = authResponse.user!.id;
 
-      await _client.from('users').insert({
+      await _client.from('users').upsert({
         'id': userId,
         'full_name': fullName,
         'email': email,
         'team_id': teamIdUuid,
         'role': 'member',
       });
+
+      try {
+        await _client.from('team_members').upsert({
+          'team_id': teamIdUuid,
+          'user_id': userId,
+          'role': 'member',
+        });
+      } catch (e) {
+        debugPrint('Note on team_members sync: $e');
+      }
 
       return {
         'success': true,
@@ -677,8 +777,8 @@ class SupabaseService {
 
       final teamIdUuid = teamResponse[0]['id'];
 
-      // Create user profile
-      await _client.from('users').insert({
+      // Create/update user profile
+      await _client.from('users').upsert({
         'id': user.id,
         'full_name': fullName,
         'email': authedEmail,
@@ -686,6 +786,16 @@ class SupabaseService {
         'role': 'member',
         'google_refresh_token': googleRefreshToken,
       });
+
+      try {
+        await _client.from('team_members').upsert({
+          'team_id': teamIdUuid,
+          'user_id': user.id,
+          'role': 'member',
+        });
+      } catch (e) {
+        debugPrint('Note on team_members sync: $e');
+      }
 
       return {
         'success': true,
@@ -795,8 +905,8 @@ class SupabaseService {
         throw Exception('Failed to create team after multiple attempts');
       }
 
-      // Create user profile
-      await _client.from('users').insert({
+      // Create/update user profile
+      await _client.from('users').upsert({
         'id': userId,
         'full_name': adminName,
         'email': authedEmail,
@@ -804,6 +914,16 @@ class SupabaseService {
         'role': 'admin',
         'google_refresh_token': googleRefreshToken,
       });
+
+      try {
+        await _client.from('team_members').upsert({
+          'team_id': teamResponse['id'],
+          'user_id': userId,
+          'role': 'admin',
+        });
+      } catch (e) {
+        debugPrint('Note on team_members sync: $e');
+      }
 
       return {
         'success': true,
@@ -984,13 +1104,23 @@ class SupabaseService {
           }
 
           // Step 2: Create user profile with proper role
-          await _client.from('users').insert({
+          await _client.from('users').upsert({
             'id': response.user!.id,
             'full_name': userData['adminName'] ?? '',
             'email': email,
             'team_id': teamResponse['id'],
             'role': 'admin',
           });
+
+          try {
+            await _client.from('team_members').upsert({
+              'team_id': teamResponse['id'],
+              'user_id': response.user!.id,
+              'role': 'admin',
+            });
+          } catch (e) {
+            debugPrint('Note on team_members sync: $e');
+          }
 
           return {
             'success': true,
@@ -1022,13 +1152,23 @@ class SupabaseService {
           final teamIdUuid = teamResponse[0]['id'];
 
           // Create user profile with proper role
-          await _client.from('users').insert({
+          await _client.from('users').upsert({
             'id': response.user!.id,
             'full_name': userData['fullName'] ?? '',
             'email': email,
             'team_id': teamIdUuid,
             'role': 'member',
           });
+
+          try {
+            await _client.from('team_members').upsert({
+              'team_id': teamIdUuid,
+              'user_id': response.user!.id,
+              'role': 'member',
+            });
+          } catch (e) {
+            debugPrint('Note on team_members sync: $e');
+          }
 
           return {
             'success': true,
@@ -1135,7 +1275,30 @@ class SupabaseService {
         teamIdUuid = teamResponse[0]['id'];
       }
 
-      // Then get all users in that team
+      // Query team_members junction table joined with users
+      try {
+        final memberRows = await _client
+            .from('team_members')
+            .select('role, users(*)')
+            .eq('team_id', teamIdUuid)
+            .order('role', ascending: false);
+
+        if (memberRows.isNotEmpty) {
+          final List<Map<String, dynamic>> members = [];
+          for (var row in memberRows) {
+            if (row['users'] != null) {
+              final memberData = Map<String, dynamic>.from(row['users']);
+              memberData['role'] = row['role'] ?? memberData['role'] ?? 'member';
+              members.add(memberData);
+            }
+          }
+          if (members.isNotEmpty) return members;
+        }
+      } catch (e) {
+        debugPrint('team_members getTeamMembers fallback: $e');
+      }
+
+      // Fallback: get all users with active team_id matching teamIdUuid
       final response = await _client
           .from('users')
           .select('*')
