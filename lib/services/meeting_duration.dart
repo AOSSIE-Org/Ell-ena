@@ -30,15 +30,32 @@ class MeetingCalendarSegment {
   final bool continued;
 }
 
-/// Splits a meeting into one segment per occupied local calendar date.
+/// Splits a meeting into local calendar segments inside the displayed range.
 ///
-/// Segment ends are exclusive; midnight belongs to the next date.
+/// [firstDay] and [lastDay] are inclusive calendar dates; their time fields
+/// and time zones are ignored. Segment ends are exclusive.
 List<MeetingCalendarSegment> meetingCalendarSegments(
   DateTime start,
-  int durationMinutes,
-) {
-  var segmentStart = start.toLocal();
-  final end = segmentStart.add(Duration(minutes: durationMinutes));
+  int durationMinutes, {
+  required DateTime firstDay,
+  required DateTime lastDay,
+}) {
+  final localStart = start.toLocal();
+  final rangeStart = DateTime(firstDay.year, firstDay.month, firstDay.day);
+  final rangeEnd = DateTime(lastDay.year, lastDay.month, lastDay.day + 1);
+  if (durationMinutes <= 0 ||
+      !rangeStart.isBefore(rangeEnd) ||
+      !localStart.isBefore(rangeEnd)) {
+    return [];
+  }
+
+  // Clamp before adding the duration so out-of-range meetings never expand
+  // beyond the dates the calendar can display.
+  final minutesToRangeEnd = rangeEnd.difference(localStart).inMinutes;
+  final end = durationMinutes > minutesToRangeEnd
+      ? rangeEnd
+      : localStart.add(Duration(minutes: durationMinutes));
+  var segmentStart = localStart.isBefore(rangeStart) ? rangeStart : localStart;
   var day = DateTime(segmentStart.year, segmentStart.month, segmentStart.day);
   final segments = <MeetingCalendarSegment>[];
   while (segmentStart.isBefore(end)) {
@@ -47,7 +64,7 @@ List<MeetingCalendarSegment> meetingCalendarSegments(
       day: day,
       start: segmentStart,
       end: end.isBefore(nextDay) ? end : nextDay,
-      continued: segments.isNotEmpty,
+      continued: segmentStart.isAfter(localStart),
     ));
     day = nextDay;
     segmentStart = nextDay;

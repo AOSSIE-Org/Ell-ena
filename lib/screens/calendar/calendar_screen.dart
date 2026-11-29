@@ -333,6 +333,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   // Process meetings data
   void _processMeetingsData(List<Map<String, dynamic>> meetings) {
+    final now = DateTime.now();
+    final firstDay = _getFirstBoundedDay(now);
+    final lastDay = _getLastBoundedDay(now);
     for (var meeting in meetings) {
       if (meeting['meeting_date'] != null) {
         final meetingDate = DateTime.parse(meeting['meeting_date']);
@@ -340,8 +343,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
         final title = meeting['title'] ?? 'Untitled Meeting';
         final meetingId = meeting['id'];
 
-        for (final segment
-            in meetingCalendarSegments(meetingDate, durationMinutes)) {
+        for (final segment in meetingCalendarSegments(
+          meetingDate,
+          durationMinutes,
+          firstDay: firstDay,
+          lastDay: lastDay,
+        )) {
           _events.putIfAbsent(segment.day, () => []).add(CalendarEvent(
                 title: segment.continued ? '$title (continued)' : title,
                 startTime: TimeOfDay.fromDateTime(segment.start),
