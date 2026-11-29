@@ -30,44 +30,27 @@ class MeetingCalendarSegment {
   final bool continued;
 }
 
-/// Splits a meeting into one segment per occupied calendar date.
+/// Splits a meeting into one segment per occupied local calendar date.
 ///
-/// A meeting ending exactly at midnight does not occupy the following date.
+/// Segment ends are exclusive; midnight belongs to the next date.
 List<MeetingCalendarSegment> meetingCalendarSegments(
   DateTime start,
   int durationMinutes,
 ) {
-  final end = start.add(Duration(minutes: durationMinutes));
-  final endsAtMidnight = end.hour == 0 &&
-      end.minute == 0 &&
-      end.second == 0 &&
-      end.millisecond == 0 &&
-      end.microsecond == 0;
-  var lastDay = DateTime(end.year, end.month, end.day);
-  if (endsAtMidnight) lastDay = lastDay.subtract(const Duration(days: 1));
-
+  var segmentStart = start.toLocal();
+  final end = segmentStart.add(Duration(minutes: durationMinutes));
+  var day = DateTime(segmentStart.year, segmentStart.month, segmentStart.day);
   final segments = <MeetingCalendarSegment>[];
-  var day = DateTime(start.year, start.month, start.day);
-  while (!day.isAfter(lastDay)) {
-    final dayEnd = DateTime(day.year, day.month, day.day, 23, 59);
-    final segmentStart = day.year == start.year &&
-            day.month == start.month &&
-            day.day == start.day
-        ? start
-        : day;
-    final segmentEnd = end.isBefore(dayEnd) ? end : dayEnd;
-    if (segmentStart.isBefore(segmentEnd)) {
-      segments.add(MeetingCalendarSegment(
-        day: day,
-        start: segmentStart,
-        end: segmentEnd,
-        continued: segments.isNotEmpty ||
-            segmentStart.year != start.year ||
-            segmentStart.month != start.month ||
-            segmentStart.day != start.day,
-      ));
-    }
-    day = DateTime(day.year, day.month, day.day + 1);
+  while (segmentStart.isBefore(end)) {
+    final nextDay = DateTime(day.year, day.month, day.day + 1);
+    segments.add(MeetingCalendarSegment(
+      day: day,
+      start: segmentStart,
+      end: end.isBefore(nextDay) ? end : nextDay,
+      continued: segments.isNotEmpty,
+    ));
+    day = nextDay;
+    segmentStart = nextDay;
   }
   return segments;
 }

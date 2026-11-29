@@ -49,8 +49,30 @@ void main() {
 
       expect(segments, hasLength(1));
       expect(segments.single.day, DateTime(2026, 1, 10));
-      expect(segments.single.end, DateTime(2026, 1, 10, 23, 59));
+      expect(segments.single.end, DateTime(2026, 1, 11));
       expect(segments.single.continued, isFalse);
+    });
+
+    test('converts a stored UTC timestamp to local time before splitting', () {
+      final localStart = DateTime(2026, 1, 10, 23);
+      final segments = meetingCalendarSegments(localStart.toUtc(), 120);
+
+      expect(segments.map((segment) => segment.day), [
+        DateTime(2026, 1, 10),
+        DateTime(2026, 1, 11),
+      ]);
+      expect(segments.first.start, localStart);
+      expect(segments.last.end, DateTime(2026, 1, 11, 1));
+    });
+
+    test('includes meetings in the final minute of a spring-forward date', () {
+      final start = DateTime(2026, 3, 8, 23, 59);
+      final segments = meetingCalendarSegments(start, 1);
+
+      expect(segments, hasLength(1));
+      expect(segments.single.day, DateTime(2026, 3, 8));
+      expect(segments.single.start, start);
+      expect(segments.single.end, DateTime(2026, 3, 9));
     });
 
     test('creates one segment for every occupied date', () {
@@ -71,4 +93,3 @@ void main() {
     });
   });
 }
-

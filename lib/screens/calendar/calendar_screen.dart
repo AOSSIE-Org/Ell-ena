@@ -336,13 +336,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
     for (var meeting in meetings) {
       if (meeting['meeting_date'] != null) {
         final meetingDate = DateTime.parse(meeting['meeting_date']);
-        final dateOnly =
-            DateTime(meetingDate.year, meetingDate.month, meetingDate.day);
-
-        if (!_events.containsKey(dateOnly)) {
-          _events[dateOnly] = [];
-        }
-
         final durationMinutes = meetingDurationMinutes(meeting);
         final title = meeting['title'] ?? 'Untitled Meeting';
         final meetingId = meeting['id'];
@@ -352,7 +345,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
           _events.putIfAbsent(segment.day, () => []).add(CalendarEvent(
                 title: segment.continued ? '$title (continued)' : title,
                 startTime: TimeOfDay.fromDateTime(segment.start),
-                endTime: TimeOfDay.fromDateTime(segment.end),
+                endTime: isSameDay(segment.day, segment.end)
+                    ? TimeOfDay.fromDateTime(segment.end)
+                    : const TimeOfDay(hour: 23, minute: 59),
                 type: EventType.meeting,
                 id: segment.continued ? '$meetingId-continued' : meetingId,
               ));
