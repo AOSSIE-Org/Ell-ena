@@ -13,6 +13,7 @@ import '../meetings/meeting_detail_screen.dart';
 import '../tasks/task_detail_screen.dart';
 import '../tickets/ticket_detail_screen.dart';
 import '../chat/chat_screen.dart';
+import '../../services/meeting_duration.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -332,25 +333,32 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   // Process meetings data
   void _processMeetingsData(List<Map<String, dynamic>> meetings) {
+    final now = DateTime.now();
+    final firstDay = _getFirstBoundedDay(now);
+    final lastDay = _getLastBoundedDay(now);
     for (var meeting in meetings) {
       if (meeting['meeting_date'] != null) {
         final meetingDate = DateTime.parse(meeting['meeting_date']);
-        final dateOnly =
-            DateTime(meetingDate.year, meetingDate.month, meetingDate.day);
+        final durationMinutes = meetingDurationMinutes(meeting);
+        final title = meeting['title'] ?? 'Untitled Meeting';
+        final meetingId = meeting['id'];
 
-        if (!_events.containsKey(dateOnly)) {
-          _events[dateOnly] = [];
+        for (final segment in meetingCalendarSegments(
+          meetingDate,
+          durationMinutes,
+          firstDay: firstDay,
+          lastDay: lastDay,
+        )) {
+          _events.putIfAbsent(segment.day, () => []).add(CalendarEvent(
+                title: segment.continued ? '$title (continued)' : title,
+                startTime: TimeOfDay.fromDateTime(segment.start),
+                endTime: isSameDay(segment.day, segment.end)
+                    ? TimeOfDay.fromDateTime(segment.end)
+                    : const TimeOfDay(hour: 23, minute: 59),
+                type: EventType.meeting,
+                id: segment.continued ? '$meetingId-continued' : meetingId,
+              ));
         }
-
-        // For meetings, assume 1 hour duration
-        _events[dateOnly]!.add(CalendarEvent(
-          title: meeting['title'] ?? 'Untitled Meeting',
-          startTime: TimeOfDay.fromDateTime(meetingDate),
-          endTime:
-              TimeOfDay.fromDateTime(meetingDate.add(const Duration(hours: 1))),
-          type: EventType.meeting,
-          id: meeting['id'],
-        ));
       }
     }
   }
@@ -552,7 +560,15 @@ class _CalendarScreenState extends State<CalendarScreen> {
   List<CalendarEvent> _getEventsForHour(int hour) {
     if (_selectedDay == null) return [];
     final dayEvents = _getEventsForDay(_selectedDay!);
-    return dayEvents.where((event) => event.startTime.hour == hour).toList();
+    return dayEvents.where((event) {
+      final startHour = event.startTime.hour;
+      if (startHour == hour) return true;
+      if (event.type != EventType.meeting || startHour > hour) return false;
+
+      // The end is exclusive: a meeting ending at 3:00 does not occupy 3:00.
+      final endMinute = event.endTime.hour * 60 + event.endTime.minute;
+      return hour * 60 < endMinute;
+    }).toList();
   }
 
   Widget _buildEventCard(CalendarEvent event) {
@@ -603,11 +619,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
     switch (event.type) {
       case EventType.meeting:
-        // Navigate to meeting detail screen
+        // Continuation entries carry a display-only suffix; the stored ID is what
+        // MeetingDetailScreen looks up.
+        final meetingId = event.id.replaceFirst(RegExp(r'-continued$'), '');
         result = await Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) => MeetingDetailScreen(meetingId: event.id),
+            builder: (context) => MeetingDetailScreen(meetingId: meetingId),
           ),
         );
         break;
