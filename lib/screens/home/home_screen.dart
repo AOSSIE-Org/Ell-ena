@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../l10n/app_localizations.dart';
 import '../../providers/navigation/models/home_tab.dart';
 import '../../router/app_routes.dart';
-import '../workspace/workspace_screen.dart';
+import '../../shell/app_shell.dart';
+import '../../shell/desktop_shell.dart';
+import '../../shell/shell_destination.dart';
 import '../calendar/calendar_screen.dart';
-import '../profile/profile_screen.dart';
 import '../chat/chat_screen.dart';
+import '../profile/profile_screen.dart';
+import '../workspace/workspace_screen.dart';
 import 'dashboard_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -53,6 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
     final selectedTab = _selectedTab;
     final chatMessage = widget.queryParameters['message'];
 
@@ -70,38 +76,48 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       const ProfileScreen(),
     ];
+    final selectedDestination = ShellDestination.values[selectedTab.index];
+    final content = IndexedStack(
+      index: selectedTab.index,
+      children: screens,
+    );
+
+    if (AppShell.isDesktop(context)) {
+      return DesktopShell(
+        selectedDestination: selectedDestination,
+        onDestinationSelected: (destination) => _selectTab(destination.index),
+        child: content,
+      );
+    }
 
     return Scaffold(
-      body: IndexedStack(
-        index: selectedTab.index,
-        children: screens,
-      ),
+      body: content,
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: selectedTab.index,
         onTap: _selectTab,
         type: BottomNavigationBarType.fixed,
         selectedItemColor: theme.colorScheme.primary,
         unselectedItemColor: theme.colorScheme.onSurfaceVariant,
-        items: const [
+        items: [
           BottomNavigationBarItem(
-            icon: Icon(Icons.dashboard),
-            label: 'Dashboard',
+            icon: const Icon(Icons.dashboard),
+            label: l10n.dashboard,
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.calendar_today),
-            label: 'Calendar',
+            icon: const Icon(Icons.calendar_today),
+            label: l10n.calendar,
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.work),
-            label: 'Workspace',
+            icon: const Icon(Icons.work),
+            label: l10n.workspace,
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.chat_bubble_outline),
-            label: 'Chat',
+            icon: const Icon(Icons.chat_bubble_outline),
+            label: l10n.chat,
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.person),
-            label: 'Profile',
+            icon: const Icon(Icons.person),
+            label: l10n.profile,
           ),
         ],
       ),

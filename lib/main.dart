@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart'
     hide ChangeNotifierProvider;
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'l10n/app_localizations.dart';
+import 'providers/locale_provider.dart';
+import 'providers/shared_preferences_provider.dart';
 import 'providers/theme_provider.dart';
 import 'router/app_router.dart';
 import 'services/ai_service.dart';
@@ -21,12 +25,14 @@ void main() async {
     debugPrint('Error initializing services: $e');
   }
 
+  final prefs = await SharedPreferences.getInstance();
   final themeController = await ThemeController.create();
 
   runApp(
     WidgetsBindingObserverWidget(
       child: ProviderScope(
         overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
           themeControllerProvider.overrideWith((ref) => themeController),
         ],
         child: ChangeNotifierProvider<ThemeController>.value(
@@ -47,8 +53,11 @@ class MyApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
-      title: 'Ell-ena',
+      onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
       debugShowCheckedModeBanner: false,
+      locale: ref.watch(localeControllerProvider),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       theme: lightTheme,
       darkTheme: darkTheme,
       themeMode: themeController.flutterThemeMode,
