@@ -1,4 +1,3 @@
-import 'package:ell_ena/providers/navigation_provider.dart';
 import 'package:ell_ena/providers/theme_provider.dart';
 import 'package:ell_ena/theme/app_theme_mode.dart';
 import 'package:ell_ena/theme/theme_controller.dart';
@@ -69,30 +68,6 @@ void main() {
       expect(theme.isDarkMode, isFalse);
 
       expect(ThemeController(prefs).themeMode, AppThemeMode.light);
-    });
-  });
-
-  group('homeTabIndexProvider', () {
-    late ProviderContainer container;
-
-    setUp(() {
-      container = ProviderContainer();
-    });
-
-    tearDown(() {
-      container.dispose();
-    });
-
-    test('starts on the dashboard tab', () {
-      expect(container.read(homeTabIndexProvider), 0);
-    });
-
-    test('updates when the selected tab changes', () {
-      container.read(homeTabIndexProvider.notifier).state = 3;
-      expect(container.read(homeTabIndexProvider), 3);
-
-      container.read(homeTabIndexProvider.notifier).state = 4;
-      expect(container.read(homeTabIndexProvider), 4);
     });
   });
 }

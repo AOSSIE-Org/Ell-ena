@@ -28,30 +28,42 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  HomeTab get _selectedTab => AppRoutes.homeTabForPath(widget.location);
+  String get _currentPath {
+    final routePath = GoRouterState.of(context).uri.path;
+    if (routePath.isNotEmpty) return routePath;
+    return widget.location;
+  }
+
+  HomeTab get _selectedTab => AppRoutes.homeTabForPath(_currentPath);
 
   int get _workspaceTabIndex =>
-      AppRoutes.workspaceTabIndexForPath(widget.location) ?? 0;
+      AppRoutes.workspaceTabIndexForPath(_currentPath) ?? 0;
 
   void _selectTab(int index) {
     final path = AppRoutes.pathForHomeTab(HomeTab.fromIndex(index));
-    if (widget.location != path) {
+    if (_currentPath != path) {
       context.go(path);
     }
   }
 
   void _onWorkspaceTabSelected(int index) {
     final path = AppRoutes.pathForWorkspaceTabIndex(index);
-    if (widget.location != path) {
+    if (_currentPath != path) {
       context.go(path);
     }
   }
 
-  Map<String, dynamic>? get _chatArguments {
+  String? get _chatMessage {
+    final fromRoute = GoRouterState.of(context).uri.queryParameters['message'];
+    if (fromRoute != null && fromRoute.isNotEmpty) return fromRoute;
     final message = widget.queryParameters['message'];
-    if (message == null || message.isEmpty) {
-      return null;
-    }
+    if (message == null || message.isEmpty) return null;
+    return message;
+  }
+
+  Map<String, dynamic>? get _chatArguments {
+    final message = _chatMessage;
+    if (message == null) return null;
     return {'initial_message': message};
   }
 
@@ -60,8 +72,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
     final selectedTab = _selectedTab;
-    final chatMessage = widget.queryParameters['message'];
-
     final screens = <Widget>[
       const DashboardScreen(),
       const CalendarScreen(),
@@ -71,20 +81,16 @@ class _HomeScreenState extends State<HomeScreen> {
         onTabSelected: _onWorkspaceTabSelected,
       ),
       ChatScreen(
-        key: ValueKey<String?>(chatMessage),
+        key: ValueKey<String?>(_chatMessage),
         arguments: _chatArguments,
       ),
       const ProfileScreen(),
     ];
-    final selectedDestination = ShellDestination.values[selectedTab.index];
-    final content = IndexedStack(
-      index: selectedTab.index,
-      children: screens,
-    );
+    final content = IndexedStack(index: selectedTab.index, children: screens);
 
     if (AppShell.isDesktop(context)) {
       return DesktopShell(
-        selectedDestination: selectedDestination,
+        selectedDestination: ShellDestination.values[selectedTab.index],
         onDestinationSelected: (destination) => _selectTab(destination.index),
         child: content,
       );
@@ -93,9 +99,9 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       body: content,
       bottomNavigationBar: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
         currentIndex: selectedTab.index,
         onTap: _selectTab,
-        type: BottomNavigationBarType.fixed,
         selectedItemColor: theme.colorScheme.primary,
         unselectedItemColor: theme.colorScheme.onSurfaceVariant,
         items: [
