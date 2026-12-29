@@ -26,6 +26,10 @@
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ell-ena uses the microphone so you can dictate messages in chat.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Ell-ena uses speech recognition to turn your dictation into text.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>
