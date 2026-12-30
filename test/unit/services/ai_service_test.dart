@@ -89,9 +89,9 @@ void main() {
         );
       });
 
-      test('returns false for deadline query', () {
+      test('returns false for standalone "discussed" without existing phrase', () {
         expect(
-          aiService.isMeetingRelatedQuery('I need to meet the deadline'),
+          aiService.isMeetingRelatedQuery('Please create a ticket for the bug we discussed'),
           isFalse,
         );
       });
