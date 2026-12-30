@@ -159,12 +159,22 @@ serve(async (req) => {
       }
     }
 
-    await supabase
+    const { error: updateError } = await supabase
       .from("meetings")
       .update({ 
         meeting_summary_json: structuredSummary
       })
       .eq("id", meeting_id);
+
+    if (updateError) {
+      console.error("Failed to save meeting summary:", updateError);
+      return new Response(JSON.stringify({
+        error: `Failed to save meeting summary: ${updateError.message}`
+      }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
 
     return new Response(JSON.stringify({ 
       success: true, 
