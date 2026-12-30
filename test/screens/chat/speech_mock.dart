@@ -9,14 +9,21 @@ const _channel = MethodChannel('plugin.csdcorp.com/speech_to_text');
 final List<String> speechCalls = [];
 
 /// Answers the `speech_to_text` plugin channel. [available] is what
-/// `initialize` reports.
-void mockSpeech({bool available = false}) {
+/// `initialize` reports. If [throwOnInitialize] is true, `initialize` throws
+/// a [PlatformException] to simulate a permission or native failure.
+void mockSpeech({bool available = false, bool throwOnInitialize = false}) {
   speechCalls.clear();
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(_channel, (call) async {
     speechCalls.add(call.method);
     switch (call.method) {
       case 'initialize':
+        if (throwOnInitialize) {
+          throw PlatformException(
+            code: 'permission_denied',
+            message: 'Speech recognition permission denied',
+          );
+        }
         return available;
       case 'has_permission':
         return available;

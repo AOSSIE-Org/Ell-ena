@@ -45,6 +45,10 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ell-ena requires microphone access for voice input and speech-to-text chat assistance.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Ell-ena requires speech recognition to transcribe your spoken voice messages into text.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
