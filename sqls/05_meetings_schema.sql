@@ -118,7 +118,23 @@ CREATE OR REPLACE FUNCTION start_meeting_bot()
 RETURNS void AS $$
 DECLARE
   meeting_record RECORD;
+  v_project_url TEXT;
+  v_anon_key TEXT;
 BEGIN
+  SELECT decrypted_secret INTO v_project_url
+  FROM vault.decrypted_secrets
+  WHERE name = 'supabase_project_url'
+  LIMIT 1;
+
+  SELECT decrypted_secret INTO v_anon_key
+  FROM vault.decrypted_secrets
+  WHERE name = 'supabase_anon_key'
+  LIMIT 1;
+
+  IF v_project_url IS NULL OR v_anon_key IS NULL THEN
+    RAISE EXCEPTION 'Missing Vault secrets: supabase_project_url and/or supabase_anon_key';
+  END IF;
+
   FOR meeting_record IN
     SELECT id, meeting_url
     FROM meetings
@@ -129,23 +145,42 @@ BEGIN
       bot_started_at IS NULL
   LOOP
     PERFORM net.http_post(
-      url:='https://' || current_setting('request.headers')::json->>'host' || '/functions/v1/start-bot',
-      headers:='{"Content-Type": "application/json", "Authorization": "Bearer ' || current_setting('supabase.anon_key') || '"}'::jsonb,
-      body:=jsonb_build_object(
+      url := rtrim(v_project_url, '/') || '/functions/v1/start-bot',
+      headers := jsonb_build_object(
+        'Content-Type', 'application/json',
+        'Authorization', 'Bearer ' || v_anon_key
+      ),
+      body := jsonb_build_object(
         'meeting_url', meeting_record.meeting_url,
         'meeting_id', meeting_record.id
       )
     );
   END LOOP;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
 
 -- Function to fetch transcripts
 CREATE OR REPLACE FUNCTION fetch_meeting_transcript()
 RETURNS void AS $$
 DECLARE
   meeting_record RECORD;
+  v_project_url TEXT;
+  v_anon_key TEXT;
 BEGIN
+  SELECT decrypted_secret INTO v_project_url
+  FROM vault.decrypted_secrets
+  WHERE name = 'supabase_project_url'
+  LIMIT 1;
+
+  SELECT decrypted_secret INTO v_anon_key
+  FROM vault.decrypted_secrets
+  WHERE name = 'supabase_anon_key'
+  LIMIT 1;
+
+  IF v_project_url IS NULL OR v_anon_key IS NULL THEN
+    RAISE EXCEPTION 'Missing Vault secrets: supabase_project_url and/or supabase_anon_key';
+  END IF;
+
   FOR meeting_record IN
     SELECT id, meeting_url
     FROM meetings
@@ -156,16 +191,19 @@ BEGIN
       transcription_attempted_at IS NULL
   LOOP
     PERFORM net.http_post(
-      url:='https://' || current_setting('request.headers')::json->>'host' || '/functions/v1/fetch-transcript',
-      headers:='{"Content-Type": "application/json", "Authorization": "Bearer ' || current_setting('supabase.anon_key') || '"}'::jsonb,
-      body:=jsonb_build_object(
+      url := rtrim(v_project_url, '/') || '/functions/v1/fetch-transcript',
+      headers := jsonb_build_object(
+        'Content-Type', 'application/json',
+        'Authorization', 'Bearer ' || v_anon_key
+      ),
+      body := jsonb_build_object(
         'meeting_url', meeting_record.meeting_url,
         'meeting_id', meeting_record.id
       )
     );
   END LOOP;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
 
 -- Scheduled jobs for bot automation
 -- Note: IF EXISTS checks allow safe re-running during development/debugging
