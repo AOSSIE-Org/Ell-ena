@@ -64,7 +64,7 @@ class AIService {
     }
     
     // Check if the message is asking about meetings
-    bool isMeetingQuery = _isMeetingRelatedQuery(userMessage);
+    bool isMeetingQuery = isMeetingRelatedQuery(userMessage);
     String meetingContext = "";
     
     // If it's a meeting query, retrieve relevant meeting summaries
@@ -612,7 +612,6 @@ Future<List<Map<String, dynamic>>> getRelevantMeetingSummaries(String query) asy
     'said in',
     'mentioned in',
     'spoke about',
-    'discussed',
     
     // Time-based references
     'last meeting',
@@ -639,7 +638,8 @@ Future<List<Map<String, dynamic>>> getRelevantMeetingSummaries(String query) asy
   };
 
   // Helper method to detect if a query is meeting-related
-  bool _isMeetingRelatedQuery(String query) {
+  @visibleForTesting
+  bool isMeetingRelatedQuery(String query) {
     final queryLower = query.toLowerCase();
     return _meetingKeywords.any((keyword) => queryLower.contains(keyword));
   }
