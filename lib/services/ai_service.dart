@@ -122,7 +122,7 @@ class AIService {
               },
               "priority": {
                 "type": "string",
-                "enum": ["low", "medium", "high", "critical"],
+                "enum": ["low", "medium", "high"],
                 "description": "The priority level of the ticket"
               },
               "category": {
@@ -198,12 +198,12 @@ class AIService {
             "properties": {
               "status": {
                 "type": "string",
-                "enum": ["open", "in_progress", "resolved", "closed", "all"],
+                "enum": ["open", "in_progress", "resolved", "all"],
                 "description": "Filter tickets by status"
               },
               "priority": {
                 "type": "string",
-                "enum": ["low", "medium", "high", "critical", "all"],
+                "enum": ["low", "medium", "high", "all"],
                 "description": "Filter tickets by priority"
               },
               "assigned_to_me": {
@@ -250,7 +250,7 @@ class AIService {
               },
               "priority": {
                 "type": "string",
-                "enum": ["low", "medium", "high", "critical"],
+                "enum": ["low", "medium", "high"],
                 "description": "The new priority level for a ticket (if changing)"
               },
               "meeting_date": {
