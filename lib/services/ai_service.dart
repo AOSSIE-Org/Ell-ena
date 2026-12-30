@@ -598,23 +598,49 @@ Future<List<Map<String, dynamic>>> getRelevantMeetingSummaries(String query) asy
   }
 }
 
+  // Meeting-related keywords for query detection
+  static const Set<String> _meetingKeywords = {
+    // Core meeting terms
+    'meeting',
+    'meetings',
+    'meet',
+    'call',
+    'discussion',
+    
+    // Action references
+    'talked about',
+    'said in',
+    'mentioned in',
+    'spoke about',
+    'discussed',
+    
+    // Time-based references
+    'last meeting',
+    'previous meeting',
+    'last meet',
+    'last call',
+    'previous call',
+    'last discussion',
+    'previous discussion',
+    'last talked about',
+    'previous talked about',
+    'last mentioned in',
+    'previous mentioned in',
+    'last spoke about',
+    'previous spoke about',
+    'last discussed',
+    'previous discussed',
+    
+    // Document types
+    'summary',
+    'minutes',
+    'transcript',
+    'recording',
+  };
+
   // Helper method to detect if a query is meeting-related
   bool _isMeetingRelatedQuery(String query) {
-    final meetingKeywords = [
-      'meeting', 'meetings', 'call', 'discussion', 'talked about', 
-      'said in', 'mentioned in', 'last meeting', 'previous meeting',
-      'summary', 'minutes', 'transcript', 'recording', 'spoke about', 'last meet', 'previous meeting',
-      'last call', 'previous call', 'last discussion', 'previous discussion', 'last talked about', 'previous talked about',
-      'last mentioned in', 'previous mentioned in', 'last spoke about', 'previous spoke about', 'last discussed', 'previous discussed','meeting', 'meet', 'call', 'discussion', 'talked about', 
-      'said in', 'mentioned in', 'last meeting', 'previous meeting',
-      'summary', 'minutes', 'transcript', 'recording', 'spoke about', 'last meet', 'previous meeting',
-      'last call', 'previous call', 'last discussion', 'previous discussion', 'last talked about', 'previous talked about',
-      'last mentioned in', 'previous mentioned in', 'last spoke about', 'previous spoke about', 'last discussed', 'previous discussed','meeting', 'meet', 'call', 'discussion', 'talked about', 
-      'said in', 'mentioned in', 'last meeting', 'previous meeting',
-      'summary', 'minutes', 'transcript', 'recording', 'spoke about', 'last meet', 'previous meeting',
-    ];
-    
     final queryLower = query.toLowerCase();
-    return meetingKeywords.any((keyword) => queryLower.contains(keyword));
+    return _meetingKeywords.any((keyword) => queryLower.contains(keyword));
   }
 }
