@@ -81,7 +81,8 @@ $$ LANGUAGE plpgsql;
 
 CREATE OR REPLACE FUNCTION get_similar_meetings(
     query_embedding vector(768),
-    match_count INT DEFAULT 3
+    match_count INT DEFAULT 3,
+    similarity_threshold FLOAT DEFAULT 0.0
 )
 RETURNS TABLE (
     meeting_id UUID,
@@ -91,7 +92,7 @@ RETURNS TABLE (
     summary JSONB
 ) AS $$
 BEGIN
-    RAISE LOG 'Querying meetings with a given embedding';
+    RAISE LOG 'Querying meetings with a given embedding (threshold: %)', similarity_threshold;
 
     RETURN QUERY
     SELECT
@@ -102,6 +103,7 @@ BEGIN
         m.meeting_summary_json AS summary
     FROM meetings m
     WHERE m.summary_embedding IS NOT NULL
+      AND (1 - (m.summary_embedding <=> query_embedding)) >= similarity_threshold
     ORDER BY m.summary_embedding <=> query_embedding
     LIMIT match_count;
 
@@ -135,7 +137,7 @@ BEGIN
 
     -- Step 3: Return similar meetings
     RETURN QUERY
-    SELECT * FROM get_similar_meetings(query_embedding, match_count);
+    SELECT * FROM get_similar_meetings(query_embedding, match_count, similarity_threshold);
     
     RAISE LOG 'search_meeting_summaries_by_resp_id completed';
 END;
