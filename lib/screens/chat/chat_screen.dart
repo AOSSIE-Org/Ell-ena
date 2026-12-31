@@ -77,22 +77,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
   Future<void> _initSpeech() async {
     _speech = stt.SpeechToText();
-    _speechAvailable = await _speech.initialize(
-      onStatus: (status) {
-        if (status == 'done' || status == 'notListening') {
+    try {
+      _speechAvailable = await _speech.initialize(
+        onStatus: (status) {
+          if (status == 'done' || status == 'notListening') {
+            if (mounted) {
+              setState(() => _isListening = false);
+              _closeListeningDialog();
+            }
+          }
+        },
+        onError: (error) {
           if (mounted) {
             setState(() => _isListening = false);
             _closeListeningDialog();
           }
-        }
-      },
-      onError: (error) {
-        if (mounted) {
-          setState(() => _isListening = false);
-          _closeListeningDialog();
-        }
-      },
-    );
+        },
+      );
+    } catch (e) {
+      debugPrint('Error initializing speech recognition: $e');
+      _speechAvailable = false;
+    }
 
     if (mounted) setState(() {});
   }

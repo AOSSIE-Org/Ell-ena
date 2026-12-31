@@ -24,6 +24,21 @@ void main() {
 
   final listeningDialog = find.text('Listening...');
 
+  testWidgets('speech initialization exception is handled gracefully',
+      (tester) async {
+    mockSpeech(throwOnInitialize: true);
+    await pumpChat(tester);
+
+    await tester.tap(find.byTooltip('Voice input'));
+    await tester.pump();
+
+    expect(
+      find.text('Speech recognition not available on this device'),
+      findsOneWidget,
+    );
+    expect(speechCalls, isNot(contains('listen')));
+  });
+
   testWidgets('without speech support the mic explains why', (tester) async {
     mockSpeech(available: false);
     await pumpChat(tester);
