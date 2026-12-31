@@ -46,9 +46,9 @@
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Ell-ena requires microphone access for voice input and speech-to-text chat assistance.</string>
+	<string>Ell-ena uses the microphone so you can dictate messages and speak with your AI assistant instead of typing.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Ell-ena requires speech recognition to transcribe your spoken voice messages into text.</string>
+	<string>Ell-ena uses speech recognition to turn what you say into text, so you can dictate messages and talk to your AI assistant hands-free.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
