@@ -371,6 +371,22 @@ supabase functions serve --allow-env --env-file .env
 
 
 
+## Secure Secret Management in SQL Functions
+
+SQL migrations are committed to Git, so they must never contain a real (or placeholder) secret such as a service-role key.
+
+- Do not write values such as `"Authorization": "Bearer <actual-key>"` in SQL.
+- When a database function calls an Edge Function over HTTP, pass the anon key from the request settings instead. This is the pattern already used in `20251021060000_meeting_transcription.sql`:
+
+```sql
+headers := jsonb_build_object(
+    'Content-Type', 'application/json',
+    'Authorization', 'Bearer ' || current_setting('supabase.anon_key')
+)
+```
+
+- Keep server-only secrets in the Edge Function environment (set with `supabase secrets set ...`); Edge Functions read them with `Deno.env.get(...)`.
+
 ## Deploying Edge Functions
 
 The project uses Supabase Edge Functions for serverless functionality. Deploy them using the CLI:

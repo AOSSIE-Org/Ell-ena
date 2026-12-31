@@ -6,13 +6,18 @@ RETURNS BIGINT AS $$
 DECLARE
     resp_id BIGINT;
 BEGIN
+    -- Never embed a secret (or a placeholder secret) in SQL code.
+    -- Follow the pattern already used in
+    -- 20251021060000_meeting_transcription.sql: pass the anon key from
+    -- the request settings. The Edge Function itself reads its
+    -- server-only secrets (e.g. GEMINI_API_KEY) from its environment.
     resp_id := net.http_post(
        url := 'https://project--ref.supabase.co/functions/v1/get-embedding',
         body := jsonb_build_object('text', query_text),
-        headers := '{
-            "Content-Type": "application/json",
-            "Authorization": "Bearer SUPABASE_SERVICE_ROLE_KEY"
-        }'::jsonb
+        headers := jsonb_build_object(
+            'Content-Type', 'application/json',
+            'Authorization', 'Bearer ' || current_setting('supabase.anon_key')
+        )
     );
     RETURN resp_id;
 END;
