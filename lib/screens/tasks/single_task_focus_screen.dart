@@ -29,8 +29,10 @@ class _SingleTaskFocusScreenState extends State<SingleTaskFocusScreen> {
       GlobalKey<ConfettiBurstOverlayState>();
 
   late EnergyLevel _selectedEnergy;
+  late final List<Map<String, dynamic>> _sessionTasks;
   late List<Map<String, dynamic>> _matchedTasks;
   int _currentIndex = 0;
+  int _matchingGeneration = 0;
   bool _isUpdating = false;
   bool _isMatching = false;
   bool _hasUpdates = false;
@@ -41,8 +43,10 @@ class _SingleTaskFocusScreenState extends State<SingleTaskFocusScreen> {
   void initState() {
     super.initState();
     _selectedEnergy = widget.initialEnergy;
+    _sessionTasks =
+        widget.tasks.map((t) => Map<String, dynamic>.from(t)).toList();
     _matchedTasks = _aiService.rankTasksByEnergyHeuristic(
-      widget.tasks,
+      _sessionTasks,
       _selectedEnergy,
     );
     _refineWithGemini();
@@ -50,14 +54,46 @@ class _SingleTaskFocusScreenState extends State<SingleTaskFocusScreen> {
 
   Future<void> _refineWithGemini() async {
     if (_matchedTasks.isEmpty) return;
+    final requestGen = ++_matchingGeneration;
+    final requestedEnergy = _selectedEnergy;
+    final snapshot =
+        _matchedTasks.map((t) => Map<String, dynamic>.from(t)).toList();
+
     setState(() => _isMatching = true);
     final refined = await _aiService.matchTasksByEnergy(
-      _matchedTasks,
-      _selectedEnergy,
+      snapshot,
+      requestedEnergy,
     );
-    if (!mounted) return;
+    if (!mounted ||
+        requestGen != _matchingGeneration ||
+        requestedEnergy != _selectedEnergy) {
+      return;
+    }
+
+    // Reconcile against authoritative session task statuses so completed tasks
+    // are never restored and started statuses are preserved.
+    final sessionById = <String, Map<String, dynamic>>{
+      for (final t in _sessionTasks)
+        if (t['id'] != null) t['id'].toString(): t,
+    };
+    final reconciled = <Map<String, dynamic>>[];
+    for (final item in refined) {
+      final id = item['id']?.toString();
+      final auth = id != null ? sessionById[id] : null;
+      if (auth != null) {
+        if (auth['status'] == 'completed') continue;
+        final merged = Map<String, dynamic>.from(auth);
+        if (item['cognitive_load'] != null) {
+          merged['cognitive_load'] = item['cognitive_load'];
+        }
+        reconciled.add(merged);
+      } else if (item['status'] != 'completed') {
+        reconciled.add(item);
+      }
+    }
+
     setState(() {
-      _matchedTasks = refined;
+      _matchedTasks = reconciled;
       _currentIndex = 0;
       _isMatching = false;
     });
@@ -65,26 +101,26 @@ class _SingleTaskFocusScreenState extends State<SingleTaskFocusScreen> {
 
   void _onEnergyChanged(EnergyLevel? energy) {
     if (energy == null || energy == _selectedEnergy) return;
+    _matchingGeneration++;
     setState(() {
       _selectedEnergy = energy;
       _currentIndex = 0;
+      _isMatching = false;
       _encouragementQuote = null;
       _matchedTasks = _aiService.rankTasksByEnergyHeuristic(
-        widget.tasks.where((t) => !_isCompletedLocally(t)).toList(),
+        _sessionTasks,
         _selectedEnergy,
       );
     });
     _refineWithGemini();
   }
 
-  bool _isCompletedLocally(Map<String, dynamic> task) {
-    final id = task['id']?.toString();
-    if (id == null) return task['status'] == 'completed';
-    final match = _matchedTasks.where((t) => t['id']?.toString() == id);
-    if (match.isNotEmpty) {
-      return match.first['status'] == 'completed';
+  void _applySessionStatus(String taskId, String status) {
+    for (final t in _sessionTasks) {
+      if (t['id']?.toString() == taskId) {
+        t['status'] = status;
+      }
     }
-    return task['status'] == 'completed';
   }
 
   Future<bool?> _updateStatus(String taskId, String status) async {
@@ -120,6 +156,8 @@ class _SingleTaskFocusScreenState extends State<SingleTaskFocusScreen> {
       }
 
       _hasUpdates = true;
+      _matchingGeneration++;
+      _applySessionStatus(taskId, 'completed');
       _confettiKey.currentState?.trigger();
 
       final quote = await _aiService.generateFocusEncouragement(
@@ -130,8 +168,8 @@ class _SingleTaskFocusScreenState extends State<SingleTaskFocusScreen> {
       if (!mounted) return;
       setState(() {
         _encouragementQuote = quote;
-        _matchedTasks.removeAt(_currentIndex);
-        if (_currentIndex >= _matchedTasks.length && _matchedTasks.isNotEmpty) {
+        _matchedTasks.removeWhere((t) => t['id']?.toString() == taskId);
+        if (_matchedTasks.isEmpty || _currentIndex >= _matchedTasks.length) {
           _currentIndex = 0;
         }
       });
@@ -158,11 +196,29 @@ class _SingleTaskFocusScreenState extends State<SingleTaskFocusScreen> {
 
     setState(() => _isUpdating = true);
     try {
-      await _updateStatus(taskId, 'in_progress');
+      final result = await _updateStatus(taskId, 'in_progress');
+      if (result == false) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not update task status. Please try again.'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+        return;
+      }
+
       _hasUpdates = true;
+      _matchingGeneration++;
+      _applySessionStatus(taskId, 'in_progress');
       if (!mounted) return;
       setState(() {
-        _matchedTasks[_currentIndex]['status'] = 'in_progress';
+        final idx =
+            _matchedTasks.indexWhere((t) => t['id']?.toString() == taskId);
+        if (idx != -1) {
+          _matchedTasks[idx]['status'] = 'in_progress';
+        }
       });
     } catch (e) {
       if (mounted) {
@@ -201,7 +257,7 @@ class _SingleTaskFocusScreenState extends State<SingleTaskFocusScreen> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) {
+        if (!didPop && !_isUpdating) {
           Navigator.pop(context, _hasUpdates);
         }
       },
@@ -235,15 +291,25 @@ class _SingleTaskFocusScreenState extends State<SingleTaskFocusScreen> {
                     _buildEncouragementBanner(colorScheme, accent),
                   ],
                   Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: _matchedTasks.isEmpty
-                          ? _buildEmptyFocusState(colorScheme, accent)
-                          : _buildSingleTaskCard(
-                              _matchedTasks[_currentIndex],
-                              colorScheme,
-                              accent,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        return SingleChildScrollView(
+                          padding: const EdgeInsets.all(20),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: (constraints.maxHeight - 40)
+                                  .clamp(0.0, double.infinity),
                             ),
+                            child: _matchedTasks.isEmpty
+                                ? _buildEmptyFocusState(colorScheme, accent)
+                                : _buildSingleTaskCard(
+                                    _matchedTasks[_currentIndex],
+                                    colorScheme,
+                                    accent,
+                                  ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -261,7 +327,9 @@ class _SingleTaskFocusScreenState extends State<SingleTaskFocusScreen> {
       child: Row(
         children: [
           IconButton(
-            onPressed: () => Navigator.pop(context, _hasUpdates),
+            onPressed: _isUpdating
+                ? null
+                : () => Navigator.pop(context, _hasUpdates),
             icon: const Icon(Icons.close_rounded),
             tooltip: 'Exit Focus Mode',
           ),
@@ -560,7 +628,9 @@ class _SingleTaskFocusScreenState extends State<SingleTaskFocusScreen> {
             ),
             const SizedBox(height: 20),
             FilledButton(
-              onPressed: () => Navigator.pop(context, _hasUpdates),
+              onPressed: _isUpdating
+                  ? null
+                  : () => Navigator.pop(context, _hasUpdates),
               style: FilledButton.styleFrom(
                 backgroundColor: accent,
                 shape: RoundedRectangleBorder(

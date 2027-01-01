@@ -127,6 +127,51 @@ void main() {
 
       expect(updatedStatuses['t2'], 'completed');
       expect(find.text('Task 1 of 1'), findsOneWidget);
+
+      // Switching energy after completion must not bring back the completed task.
+      await tester.tap(find.text('High'));
+      await tester.pumpAndSettle();
+      expect(find.text('Task 1 of 1'), findsOneWidget);
+      expect(find.text('Update team schedule'), findsNothing);
+    });
+
+    testWidgets(
+        'SingleTaskFocusScreen preserves Start status on energy change and handles Start failure',
+        (tester) async {
+      bool shouldSucceed = false;
+      final tasks = [
+        {
+          'id': 't1',
+          'title': 'Check inbox notes',
+          'description': 'Quickly review notes',
+          'status': 'todo',
+        },
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SingleTaskFocusScreen(
+            tasks: tasks,
+            initialEnergy: EnergyLevel.calm,
+            onStatusUpdate: (id, status) async => shouldSucceed,
+          ),
+        ),
+      );
+
+      // Failed Start should keep Start button visible and show error.
+      await tester.tap(find.text('Start'));
+      await tester.pumpAndSettle();
+      expect(find.text('Start'), findsOneWidget);
+
+      // Successful Start should update to In Progress and persist across energy change.
+      shouldSucceed = true;
+      await tester.tap(find.text('Start'));
+      await tester.pumpAndSettle();
+      expect(find.text('In Progress'), findsOneWidget);
+
+      await tester.tap(find.text('High'));
+      await tester.pumpAndSettle();
+      expect(find.text('In Progress'), findsOneWidget);
     });
   });
 }
