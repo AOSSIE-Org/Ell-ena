@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'dart:math';
+import '../services/ai_service.dart';
 
 class CustomTextField extends StatelessWidget {
   final TextEditingController controller;
@@ -623,7 +624,7 @@ class WorkspaceLoadingSkeleton extends StatelessWidget {
                         color: Colors.green.withOpacity(0.2),
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
                           Icon(Icons.add, size: 16, color: Colors.green),
                           SizedBox(width: 4),
@@ -1038,5 +1039,315 @@ class CalendarLoadingSkeleton extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Soft Pastel Design System tokens for PulseSync Focus Mode and Energy UI.
+class PastelDesignTokens {
+  static const double cardRadius = 24.0;
+  static const double pillRadius = 28.0;
+
+  static const Color pastelMint = Color(0xFFD8F3DC);
+  static const Color pastelLavender = Color(0xFFE6E1FA);
+  static const Color pastelPeach = Color(0xFFFFE5D9);
+  static const Color pastelSky = Color(0xFFDDF0FF);
+  static const Color pastelButter = Color(0xFFFFF3C4);
+
+  static const Color pastelMintAccent = Color(0xFF40916C);
+  static const Color pastelLavenderAccent = Color(0xFF6B5B95);
+  static const Color pastelPeachAccent = Color(0xFFD97757);
+  static const Color pastelSkyAccent = Color(0xFF3B82F6);
+
+  static Color accentForEnergy(EnergyLevel energy) {
+    switch (energy) {
+      case EnergyLevel.high:
+        return pastelPeachAccent;
+      case EnergyLevel.medium:
+        return pastelLavenderAccent;
+      case EnergyLevel.calm:
+        return pastelMintAccent;
+    }
+  }
+
+  static List<Color> gradientForEnergy(EnergyLevel energy,
+      {bool isDark = false}) {
+    if (isDark) {
+      switch (energy) {
+        case EnergyLevel.high:
+          return const [Color(0xFF33262A), Color(0xFF26232E)];
+        case EnergyLevel.medium:
+          return const [Color(0xFF272638), Color(0xFF222A35)];
+        case EnergyLevel.calm:
+          return const [Color(0xFF1F2E28), Color(0xFF222B30)];
+      }
+    }
+    switch (energy) {
+      case EnergyLevel.high:
+        return const [pastelPeach, pastelButter];
+      case EnergyLevel.medium:
+        return const [pastelLavender, pastelSky];
+      case EnergyLevel.calm:
+        return const [pastelMint, pastelSky];
+    }
+  }
+}
+
+/// Super-rounded energy selector bar with an optional Focus Mode trigger.
+class EnergySelectorBar extends StatelessWidget {
+  final EnergyLevel? selectedEnergy;
+  final ValueChanged<EnergyLevel?> onEnergyChanged;
+  final VoidCallback? onFocusModePressed;
+  final bool usePastelStyle;
+
+  const EnergySelectorBar({
+    super.key,
+    required this.selectedEnergy,
+    required this.onEnergyChanged,
+    this.onFocusModePressed,
+    this.usePastelStyle = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        gradient: usePastelStyle && selectedEnergy != null
+            ? LinearGradient(
+                colors: PastelDesignTokens.gradientForEnergy(
+                  selectedEnergy!,
+                  isDark: isDark,
+                ),
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              )
+            : null,
+        color: usePastelStyle && selectedEnergy != null
+            ? null
+            : colorScheme.surface,
+        borderRadius: BorderRadius.circular(PastelDesignTokens.cardRadius),
+        border: Border.all(
+          color: selectedEnergy != null
+              ? PastelDesignTokens.accentForEnergy(selectedEnergy!)
+                  .withValues(alpha: 0.35)
+              : colorScheme.outlineVariant,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.bolt_rounded,
+            size: 18,
+            color: selectedEnergy != null
+                ? PastelDesignTokens.accentForEnergy(selectedEnergy!)
+                : colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: EnergyLevel.values.map((energy) {
+                  final isSelected = selectedEnergy == energy;
+                  final accent = PastelDesignTokens.accentForEnergy(energy);
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(energy.label),
+                      selected: isSelected,
+                      onSelected: (selected) {
+                        onEnergyChanged(selected ? energy : null);
+                      },
+                      selectedColor: accent.withValues(alpha: 0.22),
+                      backgroundColor: colorScheme.surfaceContainerLow
+                          .withValues(alpha: 0.85),
+                      side: BorderSide(
+                        color: isSelected ? accent : colorScheme.outlineVariant,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                            PastelDesignTokens.pillRadius),
+                      ),
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight:
+                            isSelected ? FontWeight.w700 : FontWeight.w500,
+                        color: isSelected ? accent : colorScheme.onSurface,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+          if (onFocusModePressed != null) ...[
+            const SizedBox(width: 6),
+            FilledButton.tonalIcon(
+              onPressed: onFocusModePressed,
+              icon: const Icon(Icons.center_focus_strong_rounded, size: 16),
+              label: const Text('Focus'),
+              style: FilledButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                shape: RoundedRectangleBorder(
+                  borderRadius:
+                      BorderRadius.circular(PastelDesignTokens.pillRadius),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Lightweight native Flutter confetti burst for task completion feedback.
+class ConfettiBurstOverlay extends StatefulWidget {
+  final Widget child;
+
+  const ConfettiBurstOverlay({
+    super.key,
+    required this.child,
+  });
+
+  @override
+  State<ConfettiBurstOverlay> createState() => ConfettiBurstOverlayState();
+}
+
+class ConfettiBurstOverlayState extends State<ConfettiBurstOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  final List<_ConfettiParticle> _particles = [];
+  final Random _random = Random();
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..addListener(() {
+        if (mounted) setState(() {});
+      });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void trigger() {
+    const colors = [
+      PastelDesignTokens.pastelMintAccent,
+      PastelDesignTokens.pastelLavenderAccent,
+      PastelDesignTokens.pastelPeachAccent,
+      PastelDesignTokens.pastelSkyAccent,
+      Color(0xFFF59E0B),
+    ];
+
+    _particles
+      ..clear()
+      ..addAll(List.generate(28, (i) {
+        final angle = -pi / 2 + (_random.nextDouble() - 0.5) * pi * 1.1;
+        final speed = 140 + _random.nextDouble() * 220;
+        return _ConfettiParticle(
+          angle: angle,
+          speed: speed,
+          size: 5 + _random.nextDouble() * 5,
+          color: colors[i % colors.length],
+          rotationSpeed: (_random.nextDouble() - 0.5) * 8,
+        );
+      }));
+
+    _controller.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        widget.child,
+        if (_controller.isAnimating)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _ConfettiPainter(
+                  particles: _particles,
+                  progress: _controller.value,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ConfettiParticle {
+  final double angle;
+  final double speed;
+  final double size;
+  final Color color;
+  final double rotationSpeed;
+
+  const _ConfettiParticle({
+    required this.angle,
+    required this.speed,
+    required this.size,
+    required this.color,
+    required this.rotationSpeed,
+  });
+}
+
+class _ConfettiPainter extends CustomPainter {
+  final List<_ConfettiParticle> particles;
+  final double progress;
+
+  _ConfettiPainter({
+    required this.particles,
+    required this.progress,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final origin = Offset(size.width / 2, size.height * 0.42);
+    final opacity = (1.0 - progress).clamp(0.0, 1.0);
+
+    for (final p in particles) {
+      final t = progress;
+      final dx = cos(p.angle) * p.speed * t;
+      final dy = sin(p.angle) * p.speed * t + 260 * t * t;
+      final pos = origin + Offset(dx, dy);
+
+      final paint = Paint()..color = p.color.withValues(alpha: opacity);
+      canvas.save();
+      canvas.translate(pos.dx, pos.dy);
+      canvas.rotate(p.rotationSpeed * t);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+              center: Offset.zero, width: p.size, height: p.size * 0.65),
+          const Radius.circular(2),
+        ),
+        paint,
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ConfettiPainter oldDelegate) {
+    return oldDelegate.progress != progress;
   }
 }

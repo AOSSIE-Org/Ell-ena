@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../services/ai_service.dart';
 import '../../services/supabase_service.dart';
 import '../../widgets/custom_widgets.dart';
+import 'single_task_focus_screen.dart';
 import 'task_detail_screen.dart';
 import 'create_task_screen.dart';
 
@@ -21,17 +24,61 @@ class TaskScreen extends StatefulWidget {
 }
 
 class _TaskScreenState extends State<TaskScreen> {
+  static const String _energyPrefKey = 'selected_energy_level';
   final _supabaseService = SupabaseService();
+  final _aiService = AIService();
   bool _isLoading = true;
   List<Map<String, dynamic>> _tasks = [];
   String _selectedStatus = 'todo';
   bool _isAdmin = false;
+  EnergyLevel? _selectedEnergy;
 
   @override
   void initState() {
     super.initState();
+    _loadEnergyPreference();
     _loadTeamMembersAndTasks();
     _checkUserRole();
+  }
+
+  Future<void> _loadEnergyPreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_energyPrefKey);
+      if (saved != null && mounted) {
+        final match = EnergyLevel.values.where((e) => e.name == saved);
+        if (match.isNotEmpty) {
+          setState(() => _selectedEnergy = match.first);
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _onEnergyChanged(EnergyLevel? energy) async {
+    setState(() => _selectedEnergy = energy);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (energy == null) {
+        await prefs.remove(_energyPrefKey);
+      } else {
+        await prefs.setString(_energyPrefKey, energy.name);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _openFocusMode() async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => SingleTaskFocusScreen(
+          tasks: _tasks,
+          initialEnergy: _selectedEnergy ?? EnergyLevel.medium,
+        ),
+      ),
+    );
+    if (result == true) {
+      _loadTasks();
+    }
   }
 
   // This method can be called from outside to refresh tasks
@@ -190,7 +237,13 @@ class _TaskScreenState extends State<TaskScreen> {
             todoTasks: todoTasks.length,
             totalTasks: totalTasks,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          EnergySelectorBar(
+            selectedEnergy: _selectedEnergy,
+            onEnergyChanged: _onEnergyChanged,
+            onFocusModePressed: _openFocusMode,
+          ),
+          const SizedBox(height: 12),
           _buildStatusTabs(),
           Expanded(
             child: _buildDraggableTaskList(),
@@ -201,8 +254,14 @@ class _TaskScreenState extends State<TaskScreen> {
   }
 
   Widget _buildDraggableTaskList() {
-    final filteredTasks =
+    var filteredTasks =
         _tasks.where((task) => task['status'] == _selectedStatus).toList();
+    if (_selectedEnergy != null && _selectedStatus != 'completed') {
+      filteredTasks = _aiService.rankTasksByEnergyHeuristic(
+        filteredTasks,
+        _selectedEnergy!,
+      );
+    }
 
     if (filteredTasks.isEmpty) {
       final colorScheme = Theme.of(context).colorScheme;
