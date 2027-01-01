@@ -6,6 +6,44 @@ import 'package:intl/intl.dart';
 import 'package:ell_ena/services/supabase_service.dart';
 import 'package:ell_ena/services/meeting_formatter.dart';
 
+/// User cognitive energy levels for PulseSync task matching.
+enum EnergyLevel { high, medium, calm }
+
+extension EnergyLevelExtension on EnergyLevel {
+  String get label {
+    switch (this) {
+      case EnergyLevel.high:
+        return 'High';
+      case EnergyLevel.medium:
+        return 'Medium';
+      case EnergyLevel.calm:
+        return 'Calm';
+    }
+  }
+
+  String get subtitle {
+    switch (this) {
+      case EnergyLevel.high:
+        return 'Deep work & complex problem solving';
+      case EnergyLevel.medium:
+        return 'Steady progress & collaboration';
+      case EnergyLevel.calm:
+        return 'Light tasks & quick wins';
+    }
+  }
+
+  String get cognitiveLoadKey {
+    switch (this) {
+      case EnergyLevel.high:
+        return 'high';
+      case EnergyLevel.medium:
+        return 'medium';
+      case EnergyLevel.calm:
+        return 'calm';
+    }
+  }
+}
+
 class AIService {
   static final AIService _instance = AIService._internal();
   final String _apiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
@@ -616,5 +654,286 @@ Future<List<Map<String, dynamic>>> getRelevantMeetingSummaries(String query) asy
     
     final queryLower = query.toLowerCase();
     return meetingKeywords.any((keyword) => queryLower.contains(keyword));
+  }
+
+  /// Ranks and filters actionable tasks to match the user's [energy] state.
+  ///
+  /// Uses Gemini NLU when initialized and falls back to [rankTasksByEnergyHeuristic]
+  /// when offline, uninitialized, or on API error.
+  Future<List<Map<String, dynamic>>> matchTasksByEnergy(
+    List<Map<String, dynamic>> tasks,
+    EnergyLevel energy,
+  ) async {
+    final heuristicRanked = rankTasksByEnergyHeuristic(tasks, energy);
+    if (heuristicRanked.isEmpty ||
+        !_isInitialized ||
+        _apiKey == null ||
+        _apiKey!.isEmpty) {
+      return heuristicRanked;
+    }
+
+    try {
+      final compactTasks = heuristicRanked
+          .take(25)
+          .map((t) => {
+                'id': t['id']?.toString() ?? '',
+                'title': t['title']?.toString() ?? '',
+                'description': (t['description']?.toString() ?? '').length > 160
+                    ? t['description'].toString().substring(0, 160)
+                    : (t['description']?.toString() ?? ''),
+                'status': t['status']?.toString() ?? 'todo',
+              })
+          .toList();
+
+      final prompt = '''
+You are a productivity assistant. Classify each task's cognitive load as "high", "medium", or "calm", then order the task IDs best-fit-first for a user currently in "${energy.cognitiveLoadKey}" energy state (${energy.subtitle}).
+Return ONLY a valid JSON array of objects with keys "id" and "cognitive_load" ("high" | "medium" | "calm").
+Tasks: ${jsonEncode(compactTasks)}
+''';
+
+      final response = await http
+          .post(
+            Uri.parse('$_apiUrl?key=$_apiKey'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'contents': [
+                {
+                  'role': 'user',
+                  'parts': [
+                    {'text': prompt}
+                  ],
+                }
+              ],
+              'generationConfig': {
+                'temperature': 0.2,
+                'maxOutputTokens': 512,
+                'responseMimeType': 'application/json',
+              },
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+
+      if (response.statusCode != 200) {
+        return heuristicRanked;
+      }
+
+      final responseData = jsonDecode(response.body) as Map<String, dynamic>;
+      final candidates = responseData['candidates'] as List<dynamic>?;
+      if (candidates == null || candidates.isEmpty) {
+        return heuristicRanked;
+      }
+
+      final text =
+          candidates[0]['content']?['parts']?[0]?['text'] as String? ?? '';
+      final parsed = _extractJsonArray(text);
+      if (parsed == null || parsed.isEmpty) {
+        return heuristicRanked;
+      }
+
+      final taskById = <String, Map<String, dynamic>>{
+        for (final t in heuristicRanked)
+          if (t['id'] != null) t['id'].toString(): Map<String, dynamic>.from(t),
+      };
+
+      final ordered = <Map<String, dynamic>>[];
+      final seenIds = <String>{};
+
+      for (final item in parsed) {
+        if (item is! Map) continue;
+        final id = item['id']?.toString();
+        if (id == null || !taskById.containsKey(id) || seenIds.contains(id)) {
+          continue;
+        }
+        seenIds.add(id);
+        final taskCopy = taskById[id]!;
+        final load = item['cognitive_load']?.toString().toLowerCase();
+        if (load == 'high' || load == 'medium' || load == 'calm') {
+          taskCopy['cognitive_load'] = load;
+        }
+        ordered.add(taskCopy);
+      }
+
+      // Append any remaining actionable tasks not returned by the model.
+      for (final t in heuristicRanked) {
+        final id = t['id']?.toString();
+        if (id == null || !seenIds.contains(id)) {
+          ordered.add(t);
+        }
+      }
+
+      return ordered;
+    } catch (e) {
+      debugPrint('Energy matching fallback to heuristic: $e');
+      return heuristicRanked;
+    }
+  }
+
+  /// Deterministic local ranking by cognitive load so energy matching works
+  /// instantaneously and offline without requiring a Gemini API round-trip.
+  List<Map<String, dynamic>> rankTasksByEnergyHeuristic(
+    List<Map<String, dynamic>> tasks,
+    EnergyLevel energy,
+  ) {
+    final actionable = tasks
+        .where((t) => t['status'] != 'completed')
+        .map((t) => Map<String, dynamic>.from(t))
+        .toList();
+
+    for (final task in actionable) {
+      task['cognitive_load'] = _estimateCognitiveLoad(task).cognitiveLoadKey;
+    }
+
+    int distanceFromTarget(String loadKey) {
+      final order = {'calm': 0, 'medium': 1, 'high': 2};
+      final target = order[energy.cognitiveLoadKey] ?? 1;
+      final current = order[loadKey] ?? 1;
+      return (current - target).abs();
+    }
+
+    actionable.sort((a, b) {
+      final distA = distanceFromTarget(a['cognitive_load'] as String);
+      final distB = distanceFromTarget(b['cognitive_load'] as String);
+      if (distA != distB) return distA.compareTo(distB);
+
+      // Prefer in_progress tasks slightly when distance is tied.
+      final inProgA = a['status'] == 'in_progress' ? 0 : 1;
+      final inProgB = b['status'] == 'in_progress' ? 0 : 1;
+      return inProgA.compareTo(inProgB);
+    });
+
+    return actionable;
+  }
+
+  EnergyLevel _estimateCognitiveLoad(Map<String, dynamic> task) {
+    final title = (task['title'] ?? '').toString().toLowerCase();
+    final desc = (task['description'] ?? '').toString().toLowerCase();
+    final text = '$title $desc';
+
+    const highKeywords = [
+      'architect',
+      'design',
+      'debug',
+      'refactor',
+      'migrate',
+      'security',
+      'implement',
+      'optimize',
+      'integrate',
+      'analysis',
+      'strategy',
+      'review',
+    ];
+    const calmKeywords = [
+      'update',
+      'reply',
+      'email',
+      'note',
+      'check',
+      'clean',
+      'organize',
+      'read',
+      'schedule',
+      'confirm',
+      'ping',
+      'rename',
+    ];
+
+    int score = 0;
+    for (final kw in highKeywords) {
+      if (text.contains(kw)) score += 2;
+    }
+    for (final kw in calmKeywords) {
+      if (text.contains(kw)) score -= 2;
+    }
+    if (desc.length > 140) score += 1;
+    if (desc.length < 30 && title.length < 35) score -= 1;
+
+    if (score >= 2) return EnergyLevel.high;
+    if (score <= -1) return EnergyLevel.calm;
+    return EnergyLevel.medium;
+  }
+
+  List<dynamic>? _extractJsonArray(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) return decoded;
+    } catch (_) {
+      final start = raw.indexOf('[');
+      final end = raw.lastIndexOf(']');
+      if (start != -1 && end > start) {
+        try {
+          final decoded = jsonDecode(raw.substring(start, end + 1));
+          if (decoded is List) return decoded;
+        } catch (_) {}
+      }
+    }
+    return null;
+  }
+
+  /// Generates a brief, encouraging completion quote for Focus Mode.
+  Future<String> generateFocusEncouragement(
+    String taskTitle,
+    EnergyLevel energy,
+  ) async {
+    const fallbackQuotes = {
+      EnergyLevel.high: [
+        'Deep work paid off — one big win locked in!',
+        'Strong focus! You tackled a heavy lift with clarity.',
+      ],
+      EnergyLevel.medium: [
+        'Steady momentum builds great days. Nicely done!',
+        'Another step forward — your consistency is shining.',
+      ],
+      EnergyLevel.calm: [
+        'Gentle progress is still progress. Well done!',
+        'Small wins clear the path — take a calm breath.',
+      ],
+    };
+
+    final quotes = fallbackQuotes[energy]!;
+    final fallback = quotes[taskTitle.length % quotes.length];
+
+    if (!_isInitialized || _apiKey == null || _apiKey!.isEmpty) {
+      return fallback;
+    }
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_apiUrl?key=$_apiKey'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'contents': [
+                {
+                  'role': 'user',
+                  'parts': [
+                    {
+                      'text':
+                          'Write one short, warm, encouraging sentence (max 14 words) celebrating completing the task "$taskTitle" in a ${energy.label.toLowerCase()} energy state.'
+                    }
+                  ],
+                }
+              ],
+              'generationConfig': {
+                'temperature': 0.8,
+                'maxOutputTokens': 60,
+              },
+            }),
+          )
+          .timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final text = data['candidates']?[0]?['content']?['parts']?[0]?['text']
+            ?.toString()
+            .trim();
+        if (text != null && text.isNotEmpty) {
+          return text;
+        }
+      }
+    } catch (e) {
+      debugPrint('Encouragement fallback: $e');
+    }
+    return fallback;
   }
 }
