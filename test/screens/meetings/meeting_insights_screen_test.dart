@@ -76,6 +76,20 @@ void main() {
     expect(backend.log, contains('GET /rest/v1/meetings'));
   });
 
+  for (final themeMode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('transcript text follows the ${themeMode.name} theme',
+        (tester) async {
+      seed(transcript: _transcript, summary: _summary);
+      await pumpInsights(tester, themeMode: themeMode);
+
+      final colors = Theme.of(tester.element(find.text('Ada'))).colorScheme;
+      expect(
+          tester.widget<Text>(find.text('Ada')).style?.color, colors.onSurface);
+      expect(tester.widget<Text>(find.text('Let us begin.')).style?.color,
+          colors.onSurfaceVariant);
+    });
+  }
+
   testWidgets('summary tab shows every section of the AI summary',
       (tester) async {
     seed(transcript: _transcript, summary: _summary);
